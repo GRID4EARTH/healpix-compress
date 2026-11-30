@@ -58,3 +58,13 @@ README.md; hcc/compression/uint16_jxl.py; hcc/compression/uint16_jxl_pyramid.py;
 Owner: to be assigned. Decision: approve, amend or defer.
 
 This planning PR adds documentation only. Proposed tests are not claimed as implemented or executed. No issue closure or merge is requested.
+
+## Implementation update
+
+The user authorized implementation, review and merge, and selected Sentinel-2
+10 m data. Added a reproducible evaluation CLI and deterministic mask, range,
+fixed-step and signed-grid tests. Fixed premature float32 rounding during
+quantization; some near-boundary samples change by one DN with no format change.
+Updated executable examples to the current codec names, retaining registered
+legacy aliases for existing stores. Real pre-codec data and scientific budgets
+must be extracted from the supplied Overleaf document before adoption decisions.

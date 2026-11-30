@@ -14,15 +14,14 @@ class TestQuantize:
         ["values", "expected"],
         [
             pytest.param([0.0], [1000], id="zero"),
-            pytest.param([0.12345], [2234], id="rounding"),
+            # The float32 input is slightly above the half-DN boundary.
+            pytest.param([0.12345], [2235], id="rounding"),
             pytest.param([np.nan, np.inf], [0, 0], id="non-finite-is-nodata"),
             pytest.param([-0.5, 10.0], [1, 65535], id="clipping"),
         ],
     )
     def test_values(self, values, expected):
-        actual = uint16_jxl.quantize(
-            np.array(values, dtype="float32"), out_of_range="clip"
-        )
+        actual = uint16_jxl.quantize(np.array(values, dtype="float32"), out_of_range="clip")
 
         assert actual.dtype == np.uint16
         assert_equal(actual, np.array(expected, dtype="uint16"))
@@ -36,9 +35,7 @@ class TestQuantize:
                 nullcontext(),
                 id="unit",
             ),
-            pytest.param(
-                {"quantification_value": 0.0}, pytest.raises(ValueError), id="zero-q"
-            ),
+            pytest.param({"quantification_value": 0.0}, pytest.raises(ValueError), id="zero-q"),
         ],
     )
     def test_parameters(self, kwargs, expectation):
@@ -139,9 +136,7 @@ class TestDequantize:
     )
     def test_dtype(self, dtype, expectation):
         with expectation:
-            actual = uint16_jxl.dequantize(
-                np.array([1000], dtype="uint16"), dtype=dtype
-            )
+            actual = uint16_jxl.dequantize(np.array([1000], dtype="uint16"), dtype=dtype)
             assert actual.dtype == np.dtype(dtype)
 
     def test_roundtrip_is_identity_on_the_lattice(self):
@@ -174,8 +169,7 @@ class TestEncodeDecode:
 
         # half of the DN step 1 / quantification_value, plus float rounding
         assert (
-            np.max(np.abs(actual - cells))
-            <= 0.5 / uint16_jxl.DEFAULT_QUANTIFICATION_VALUE + 1e-9
+            np.max(np.abs(actual - cells)) <= 0.5 / uint16_jxl.DEFAULT_QUANTIFICATION_VALUE + 1e-9
         )
 
     @pytest.mark.parametrize(
@@ -184,9 +178,7 @@ class TestEncodeDecode:
             pytest.param({}, nullcontext(), id="defaults"),
             pytest.param({"effort": 1}, nullcontext(), id="fast"),
             pytest.param({"effort": 0}, pytest.raises(ValueError), id="effort-too-low"),
-            pytest.param(
-                {"effort": 10}, pytest.raises(ValueError), id="effort-too-high"
-            ),
+            pytest.param({"effort": 10}, pytest.raises(ValueError), id="effort-too-high"),
         ],
     )
     def test_effort(self, kwargs, expectation):
@@ -252,16 +244,12 @@ class TestRows:
     def test_single_row_reads_the_one_dimensional_codestream(self, shape):
         rng = np.random.default_rng(1)
         cells = rng.uniform(0.0, 0.5, size=16).astype("float32")
-        bare = uint16_jxl.encode_rows(
-            cells, uint16_jxl.encode
-        )  # a 1-D chunk: the bare codestream
+        bare = uint16_jxl.encode_rows(cells, uint16_jxl.encode)  # a 1-D chunk: the bare codestream
 
         actual = uint16_jxl.decode_rows(bare, shape, uint16_jxl.decode)
 
         assert actual.shape == shape
-        assert_equal(
-            actual.reshape(-1), uint16_jxl.decode_rows(bare, (16,), uint16_jxl.decode)
-        )
+        assert_equal(actual.reshape(-1), uint16_jxl.decode_rows(bare, (16,), uint16_jxl.decode))
 
     @pytest.mark.parametrize("shape", [(1, 16), (1, 1, 16)])
     def test_single_row_framed_form_is_still_read(self, shape):
@@ -331,9 +319,7 @@ class TestFromCf:
         valid = packed != fill_value
         values = np.where(valid, packed * scale_factor + add_offset, np.nan)
 
-        params = uint16_jxl.from_cf(
-            scale_factor, add_offset, dtype=dtype, fill_value=fill_value
-        )
+        params = uint16_jxl.from_cf(scale_factor, add_offset, dtype=dtype, fill_value=fill_value)
         dn = uint16_jxl.quantize(values, **params)
 
         assert not [w for w in recwarn if w.category is uint16_jxl.OutOfRangeWarning]
@@ -359,9 +345,7 @@ class TestFromCf:
     @pytest.mark.parametrize(
         ["kwargs", "error"],
         [
-            pytest.param(
-                {"dtype": "uint16", "fill_value": 1}, ValueError, id="fill-inside"
-            ),
+            pytest.param({"dtype": "uint16", "fill_value": 1}, ValueError, id="fill-inside"),
             pytest.param(
                 {"dtype": "int16", "fill_value": -32767},
                 ValueError,
