@@ -58,7 +58,14 @@ class HccDctCodec(ArrayBytesCodec):
 
     def _component_pipeline(self, name, spec):
         codecs = self.component_codecs.get(name, [BytesCodec(endian="little")])
-        return get_pipeline_class().from_codecs(codecs).evolve_from_array_spec(spec)
+        # Materialize the evolved sequence: Zarr 3.1 consumes generators twice
+        # during pipeline validation, unlike later releases.
+        evolved = []
+        for codec in codecs:
+            codec = codec.evolve_from_array_spec(array_spec=spec)
+            evolved.append(codec)
+            spec = codec.resolve_metadata(spec)
+        return get_pipeline_class().from_codecs(evolved)
 
     @classmethod
     def from_dict(cls, data: dict[str, JSON]) -> Self:
