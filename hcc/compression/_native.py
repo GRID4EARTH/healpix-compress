@@ -4,7 +4,8 @@ They come with the separate package ``healpix-compress-native`` (module
 ``hcc_native``, built from ``rust/`` in this repository). When it is not
 installed, or when the environment variable ``HCC_NATIVE`` is ``0``, the codec
 runs its Python implementation, which stays the reference: the native
-kernels give the same codestreams and the same decoded cells, bit for bit.
+kernels give identical streams and cells on Linux x86_64 with OpenBLAS.
+Other BLAS implementations may differ by a few ULPs; see docs/caveats.rst.
 """
 
 from __future__ import annotations

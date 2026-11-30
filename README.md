@@ -80,7 +80,7 @@ Band B02 (490 nm, 10 m) of one whole Sentinel-2 L2A tile around Paris, France, a
 
 #### Native kernels
 
-The optional package in [`rust/`](rust/) (`healpix-compress-native`, module `hcc_native`, Rust and pyo3) runs everything but the JPEG XL and zlib streams and the least-squares fit natively, without holding the GIL. It gives the same codestreams and the same decoded cells as the Python implementation, bit for bit; the codec uses it when it is installed, unless `HCC_NATIVE=0`. It is built with a Rust toolchain and maturin:
+The optional package in [`rust/`](rust/) (`healpix-compress-native`, module `hcc_native`, Rust and pyo3) runs everything but the JPEG XL and zlib streams and the least-squares fit natively, without holding the GIL. On Linux x86_64 with NumPy's OpenBLAS it gives the same codestreams and decoded cells as the Python reference, bit for bit (other BLAS implementations may differ by a few ULPs; see [caveats](docs/caveats.rst)); the codec uses it when it is installed, unless `HCC_NATIVE=0`. It is built with a Rust toolchain and maturin:
 
 ```bash
 pip install ./rust

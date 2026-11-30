@@ -59,3 +59,10 @@ Prepare native wheel builds and installation validation under an approved platfo
 Owner: to be assigned. Decision: approve, amend or defer.
 
 This planning PR adds documentation only. Proposed tests are not claimed as implemented or executed. No issue closure or merge is requested.
+
+## Implementation update
+
+Implemented the non-publishing Linux x86_64 wheel build and clean-install checks.
+Preserved the existing independent native version (0.1.0); synchronized release
+versions and PyPI trusted publishing remain unresolved and are not enabled.
+The user subsequently authorized implementation, review and merge.

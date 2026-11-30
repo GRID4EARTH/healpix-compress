@@ -46,3 +46,18 @@ From source
    git clone https://github.com/GRID4EARTH/healpix-compress
    cd healpix-compress
    pip install -e ".[jpegxl,wavelets]"
+
+CI wheel artifacts
+-----------------
+
+The Native wheels workflow builds a manylinux2014 x86_64 wheel using the
+CPython 3.11 stable ABI (Python >= 3.11). Each build installs the wheel in a
+fresh environment, verifies native dispatch and ``HCC_NATIVE=0``, and runs
+the codec tests without Rust on PATH. Download the wheel artifact from a
+successful workflow run and install the wheel with pip. Windows, macOS and
+other architectures still require a source build and are not wheel targets.
+
+The native distribution keeps its independent version in ``rust/Cargo.toml``
+(currently 0.1.0). These artifacts are not published to PyPI. Synchronizing
+versions, registering a publisher and publishing releases remain separate
+release-policy decisions. Numerical guarantees are described in :doc:`caveats`.
