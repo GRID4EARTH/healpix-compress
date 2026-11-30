@@ -48,7 +48,7 @@ From source
    pip install -e ".[jpegxl,wavelets]"
 
 CI wheel artifacts
------------------
+------------------
 
 The Native wheels workflow builds a manylinux2014 x86_64 wheel using the
 CPython 3.11 stable ABI (Python >= 3.11). Each build installs the wheel in a
