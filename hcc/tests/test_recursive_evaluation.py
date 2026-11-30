@@ -90,3 +90,34 @@ def test_reject_unrepresentable_detail_instead_of_clipping():
     cells = np.array([1e8, -1e8, 1e8, -1e8] * 16)
     with pytest.raises(ValueError, match="without clipping"):
         recursive.encode(cells, coarse_depth=1, relative_step=0, min_step=1, effort=1)
+
+
+@pytest.mark.parametrize("value", [0.2, np.nan])
+def test_one_cell_base_and_existing_single_layer_decode(value):
+    from hcc.compression import uint16_jxl as single
+
+    cells = np.array([value])
+    actual = single.decode(single.encode(cells, effort=1), dtype="float64")
+    assert actual.shape == (1,)
+    np.testing.assert_allclose(actual, cells, atol=1e-15, equal_nan=True)
+    stream = recursive.encode(np.full(16, value), coarse_depth=0, effort=1)
+    base, _ = recursive.decode(stream, target_depth=0)
+    assert base.shape == (1,)
+    np.testing.assert_allclose(base, cells, atol=1e-15, equal_nan=True)
+
+
+def test_report_counts_complete_product_and_each_level():
+    from hcc.evaluation.recursive_report import evaluate
+
+    report = evaluate(
+        np.linspace(0.1, 0.3, 64), coarse_depth=0, q=10000, offset=-1000, relative_step=0, effort=1
+    )
+    assert [row["depth"] for row in report["experimental_levels"]] == [0, 1, 2, 3]
+    assert (
+        report["experimental_levels"][-1]["bytes_read"] == report["experimental_bytes_all_levels"]
+    )
+    independent = report["independent_single_layers"]
+    assert report["independent_single_bytes_all_levels"] == sum(row["bytes"] for row in independent)
+    assert report["production_pyramid_plus_coarse_single_bytes"] == (
+        report["production_finest_pyramid"]["bytes"] + sum(row["bytes"] for row in independent[:-1])
+    )

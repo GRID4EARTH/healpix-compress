@@ -207,3 +207,44 @@ input hash and versions. Memory is Python-traced allocations only, excluding
 native codec workspace and process RSS. Compare candidates at the same measured
 error budget; equal nominal DN steps do not imply equal error for the two codecs.
 No production defaults are selected by this offline evaluation tool.
+
+## Experimental recursive evaluation
+
+The offline `hcc.evaluation.recursive` prototype evaluates recursion for #36.
+It is not registered as a production codec and does not replace existing
+`hcc-uint16-jxl-pyramid` streams. Its private `HCRX` version 1 framing includes
+mapping parameters, per-level frame lengths and checksums. Coarse requests read
+only their required prefix; full reads reject truncation and trailing bytes.
+
+Parents are finite-child means computed from original data, level by level.
+The coarse base is lossless on the DN grid. Each finer level fits the existing
+least-squares predictor to reconstructed parents, quantizes the detail, and
+stores the mask explicitly. A detail range that does not fit is rejected rather
+than clipped. With `relative_step=0`, the per-level detail error is at most half
+`min_step/Q`, plus floating-point rounding. Coarse base error is at most half a
+DN. Parent means are not defined as means of reconstructed children.
+
+For Sentinel-2 10 m products, export real PSF output in nested order before
+applying a serializer, with one chunk per row in a NumPy file. Use the product's
+actual Q/O. Depth is relative to the chunk parent (for a level-11 parent,
+level 14 is depth 3 and level 20 is depth 9). Run:
+
+```bash
+python -m hcc.evaluation.recursive_report chunks.npy --coarse-depth 3 --quantification-value 10000 --add-offset -1000 --output recursive-evaluation.json
+```
+
+The report compares the complete experimental stream with independent
+single-layer streams at every level, and with the production finest-level
+pyramid plus separately stored coarse single layers. It includes measured
+errors and masks per level, total stream bytes, prefix bytes read and in-memory
+encode/decode times. Container metadata and object-store overhead are excluded
+for every candidate; remote I/O latency is not measured. Compare measured errors
+against approved per-level budgets before drawing size conclusions. Adaptive
+steps do not guarantee those budgets. The prototype currently uses Python
+kernels, so performance is not a native-kernel comparison.
+
+Real pre-codec Sentinel-2 chunks and approved budgets are still required for an
+adoption decision. No default, production format, downstream reader, existing
+store or publishing configuration is changed by this experiment. A one-cell
+single-layer decode regression discovered while exercising the coarse base is
+also fixed, preserving its documented one-dimensional output shape.

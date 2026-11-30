@@ -592,7 +592,7 @@ def decode(
         raise ValueError(
             f"expected a square uint16 raster, got shape {raster.shape} and dtype {raster.dtype}"
         )
-    dn = flatten_tile(raster)
+    dn = np.asarray(flatten_tile(raster)).reshape(-1)
     return dequantize(
         dn,
         quantification_value=quantification_value,

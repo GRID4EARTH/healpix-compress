@@ -58,3 +58,16 @@ An isolated evaluation/prototype module and benchmark scripts; hcc/compression/u
 Owner: to be assigned. Decision: approve, amend or defer.
 
 This planning PR adds documentation only. Proposed tests are not claimed as implemented or executed. No issue closure or merge is requested.
+
+## Implementation update
+
+The user authorized implementation, review and merge and selected Sentinel-2
+10 m products. Added a private recursive prototype, using finite-child original
+means, reconstructed-parent least-squares predictions, a DN-grid base and explicit
+per-level masks. Added complete-product comparisons and prefix-read accounting.
+Deterministic tests cover aggregation, errors at each level, missing samples,
+version rejection, checksums and truncation. Fixed the existing one-cell
+single-layer decode shape regression exposed by a depth-zero coarse base.
+No production format or codec registration changes. Actual PSF chunks and
+approved scientific budgets remain necessary before adoption. Overleaf access
+was authorized but the anonymous project link returned restricted access.
