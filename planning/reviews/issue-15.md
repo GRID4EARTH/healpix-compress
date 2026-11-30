@@ -59,3 +59,12 @@ hcc/codecs/dct.py; hcc/codecs/packing.py and hcc/codecs/decompose.py helpers onl
 Owner: to be assigned. Decision: approve, amend or defer.
 
 This planning PR adds documentation only. Proposed tests are not claimed as implemented or executed. No issue closure or merge is requested.
+
+## Implementation update
+
+The user authorized implementation, review and merge after this plan.
+Added opt-in pipelines for mean, scale, quantization and positions. None
+preserves the original configuration and format. New metadata is explicit;
+older readers require an upgrade only for arrays opting in. Added legacy
+fixture, configuration, real-Zarr, endianness and malformed-framing tests.
+No issue title or scope has been edited; the decomposition framework is reused.

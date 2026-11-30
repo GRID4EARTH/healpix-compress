@@ -81,3 +81,36 @@ Pass the codec configuration in the encoding:
    ds = xr.open_zarr("example-xr.zarr")
 
 See :doc:`codecs` for the codecs and their presets.
+
+DCT component pipelines
+-----------------------
+
+``HccDctCodec`` accepts an optional ``component_codecs`` mapping for the
+``mean``, ``scale``, ``quantization`` and ``positions`` arrays. Each pipeline
+must have one array-to-bytes serializer, optionally preceded by array
+transforms and followed by byte compressors. Omitted components use
+little-endian ``BytesCodec``. For example:
+
+.. code-block:: python
+
+   from hcc.codecs.dct import HccDctCodec
+   from zarr.codecs import BytesCodec, ZstdCodec
+
+   serializer = HccDctCodec(
+       delta=1, top_k=32,
+       component_codecs={"quantization": [BytesCodec(), ZstdCodec()]},
+   )
+
+For a one-dimensional chunk of N cells, mean has N / 4**delta elements,
+scale has one element, and quantization and positions each have
+min(top_k, N) elements. Mean and scale use the array dtype, quantization
+uses ``quantization_dtype`` and positions use uint64. Pipelines evolve
+against these component specifications, including their shapes and dtypes.
+
+The default ``component_codecs=None`` preserves existing metadata and the
+original byte format. Opting in (including an empty mapping) writes the
+existing length-framed buffer format; its metadata must accompany its
+chunks. Older package versions cannot read this new configuration. Existing
+arrays are never rewritten automatically. Lossless component pipelines
+preserve the direct DCT reconstruction; lossy array transforms can introduce
+additional error and require their own error budget.
