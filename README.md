@@ -86,9 +86,10 @@ The optional package in [`rust/`](rust/) (`healpix-compress-native`, module `hcc
 pip install ./rust
 ```
 
-### Codec ids before 0.5.0
+### Compatibility
 
-Up to 0.4.x the two serializers had other ids, `hcc-sentinel2` and `hcc-sentinel2-pyramid`. Those ids stay registered: stores written with them open unchanged, and their `zarr.json` keeps the old id. The old modules `hcc.codecs.sentinel2*` and `hcc.compression.sentinel2*` still import, with a `DeprecationWarning`; new code should use `hcc.codecs.uint16_jxl` and `hcc.codecs.uint16_jxl_pyramid`.
+Deprecated codec ids remain registered so that existing stores stay readable.
+New examples and stores use `hcc-uint16-jxl` and `hcc-uint16-jxl-pyramid`.
 
 ## Wavelet residuals: `hcc-grad-dwt`
 
@@ -177,3 +178,32 @@ import hcc
 ds = xr.open_dataset(store, engine="zarr", chunks={})
 ds
 ```
+
+## Evaluating float32 physical values
+
+The 16-bit codecs quantize physical values; they do not store arbitrary
+float32 values losslessly. For an unclipped single-layer mapping the nearest-grid
+error is at most `1/(2*Q)` plus floating-point rounding. Scaling is performed in
+float64, including for float32 inputs: this corrects offset-induced rounding
+across half-DN boundaries (some boundary samples may now encode one DN differently).
+The stored format and readers are unchanged. RMS `step/sqrt(12)` is a model for
+uniformly distributed rounding errors, not a guaranteed dataset error.
+
+Choose a scientific budget per variable before selecting a step. Reflectance
+presets do not establish a radiance or temperature budget. Use `value_range`
+and `out_of_range="raise"` to expose values that do not fit; an appropriate offset
+can represent negatives, but any clipping needs explicit scientific justification.
+Resampling error and subsequent compression error must be measured separately.
+
+Evaluate real pre-codec nested chunks exported as a NumPy file:
+
+```bash
+python -m hcc.evaluation.quantization chunks.npy --quantification-value 10000 --add-offset -1000 --steps 1 4 16 32 --output evaluation.json
+```
+
+Optionally pass an externally approved `--max-error` in physical units. The
+report includes masks, measured maximum/RMS error and bias, sizes, timings,
+input hash and versions. Memory is Python-traced allocations only, excluding
+native codec workspace and process RSS. Compare candidates at the same measured
+error budget; equal nominal DN steps do not imply equal error for the two codecs.
+No production defaults are selected by this offline evaluation tool.

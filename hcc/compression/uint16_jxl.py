@@ -173,9 +173,7 @@ def check_out_of_range(policy: str) -> None:
         One of :data:`OUT_OF_RANGE_POLICIES`.
     """
     if policy not in OUT_OF_RANGE_POLICIES:
-        raise ValueError(
-            f"out_of_range must be one of {OUT_OF_RANGE_POLICIES}, got {policy!r}"
-        )
+        raise ValueError(f"out_of_range must be one of {OUT_OF_RANGE_POLICIES}, got {policy!r}")
 
 
 def report_out_of_range(
@@ -204,9 +202,7 @@ def report_out_of_range(
     """
     if n_outside == 0 or out_of_range == "clip":
         return
-    lo, hi = value_range(
-        quantification_value=quantification_value, add_offset=add_offset
-    )
+    lo, hi = value_range(quantification_value=quantification_value, add_offset=add_offset)
     message = (
         f"{n_outside} of {n_valid} finite {what} are outside [{lo:g}, {hi:g}], the range "
         f"quantification_value={quantification_value:g} and add_offset={add_offset:g} "
@@ -318,9 +314,7 @@ def encode_rows(
 
 def _framed_single_row(data: bytes) -> bool:
     """True when ``data`` is one row in the framed form: ``<u8`` length, then exactly that many bytes."""
-    return len(data) >= 8 and 8 + int(np.frombuffer(data[:8], dtype="<u8")[0]) == len(
-        data
-    )
+    return len(data) >= 8 and 8 + int(np.frombuffer(data[:8], dtype="<u8")[0]) == len(data)
 
 
 def decode_rows(
@@ -422,13 +416,15 @@ def quantize(
     if not np.issubdtype(values.dtype, np.floating):
         raise TypeError(f"expected a floating dtype, got {values.dtype}")
     if quantification_value <= 0:
-        raise ValueError(
-            f"quantification_value must be positive, got {quantification_value!r}"
-        )
+        raise ValueError(f"quantification_value must be positive, got {quantification_value!r}")
     check_out_of_range(out_of_range)
 
     valid = np.isfinite(values)
-    scaled = np.rint(np.where(valid, values, 0.0) * quantification_value - add_offset)
+    # Offset arithmetic in float32 can move a sample across a half-DN
+    # boundary. Promote before scaling to respect the nearest-grid bound.
+    scaled = np.rint(
+        np.where(valid, values.astype(np.float64), 0.0) * quantification_value - add_offset
+    )
     if out_of_range != "clip":
         outside = valid & ((scaled < NODATA_DN + 1) | (scaled > MAX_DN))
         report_out_of_range(
@@ -592,11 +588,7 @@ def decode(
     array([0.1, 0.2, nan, 0.4], dtype=float32)
     """
     raster = np.asarray(_jpegxl().jpegxl_decode(stream))
-    if (
-        raster.ndim != 2
-        or raster.shape[0] != raster.shape[1]
-        or raster.dtype != np.uint16
-    ):
+    if raster.ndim != 2 or raster.shape[0] != raster.shape[1] or raster.dtype != np.uint16:
         raise ValueError(
             f"expected a square uint16 raster, got shape {raster.shape} and dtype {raster.dtype}"
         )

@@ -174,7 +174,7 @@ def main(argv=None) -> int:
                          "strong = s*(g/p25) capped 8")
     ap.add_argument("--targets", type=float, nargs="+", default=[1.3, 1.5, 1.75])
     ap.add_argument("--pyramid", type=float, nargs="*", default=[],
-                    help="also run the hcc-sentinel2-pyramid codec at these relative steps")
+                    help="also run the hcc-uint16-jxl-pyramid codec at these relative steps")
     args = ap.parse_args(argv)
 
     import zarr
@@ -277,17 +277,17 @@ def main(argv=None) -> int:
 
     codec_rows = []
     if args.pyramid:
-        from hcc.compression import sentinel2_pyramid
+        from hcc.compression import uint16_jxl_pyramid
 
-        print("\nhcc-sentinel2-pyramid codec (the real codestream)")
+        print("\nhcc-uint16-jxl-pyramid codec (the real codestream)")
         print("relative_step  step(DN)  bits/cell  x UTM(JP2)  UTM RMS (DN)  floor (DN)  RMS / floor")
         for rel in args.pyramid:
-            stream = sentinel2_pyramid.encode(cells, relative_step=rel, quantification_value=q, add_offset=o)
-            recon = sentinel2_pyramid.decode(stream, quantification_value=q, add_offset=o, dtype="float64")
+            stream = uint16_jxl_pyramid.encode(cells, relative_step=rel, quantification_value=q, add_offset=o)
+            recon = uint16_jxl_pyramid.decode(stream, quantification_value=q, add_offset=o, dtype="float64")
             bits = 8 * len(stream) / n
             d = (read_back(expand_tile(recon)) - y_ref) * q
             rms = float(np.sqrt(np.mean(d[good] ** 2)))
-            step = sentinel2_pyramid.stream_info(stream)["step"]
+            step = uint16_jxl_pyramid.stream_info(stream)["step"]
             codec_rows.append(dict(relative_step=rel, step_dn=step, bits_per_cell=bits,
                                    ratio_utm_jpeg2000=bits * CELLS_PER_PIXEL / utm_bpp, utm_rms_dn=rms,
                                    floor_dn=floors["all"], rms_over_floor=rms / floors["all"]))
