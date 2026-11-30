@@ -5,7 +5,7 @@ The question this answers is the only realistic measure of a compression
 scheme: how many bytes does the same band take in the product as ESA
 distributes it (an EOPF Zarr tile: uint16 digital numbers under blosc-zstd),
 and on a HEALPix level-20 grid filled by the PSF transfer and stored with the
-``hcc-sentinel2`` serializer (the same digital numbers, lossless JPEG XL per
+``hcc-uint16-jxl`` serializer (the same digital numbers, lossless JPEG XL per
 nested chunk)?
 
 The conversion itself is the operational one: ``healpix_convert.create_healpix_dataset``
@@ -375,7 +375,7 @@ def write_dn_reference(cells: np.ndarray, chunk: int, codec: dict, q: float, o: 
     """The HEALPix band as digital numbers under the source's own codec."""
     import zarr
 
-    from hcc.compression.sentinel2 import quantize
+    from hcc.compression.uint16_jxl import quantize
 
     if dest.exists():
         shutil.rmtree(dest)
