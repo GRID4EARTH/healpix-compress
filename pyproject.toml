@@ -19,7 +19,7 @@ dependencies = [
 dynamic = ["version"]
 
 [project.optional-dependencies]
-# lossless JPEG XL for the 16-bit serializers (hcc-uint16-jxl, hcc-uint16-jxl-pyramid)
+# lossless JPEG XL for hcc-float-jxl, hcc-uint16-jxl and hcc-uint16-jxl-pyramid
 jpegxl = ["imagecodecs"]
 # discrete wavelet transform for hcc-grad-dwt
 wavelets = ["PyWavelets"]
@@ -34,6 +34,7 @@ hcc-dct = "hcc.codecs.dct:HccDctCodec"
 hcc-grad-dct = "hcc.codecs.grad_dct:HccGradDctCodec"
 hcc-grad-dwt = "hcc.codecs.grad_dwt:HccGradDwtCodec"
 hcc-decompose = "hcc.codecs.decompose:HccDecomposeCodec"
+hcc-float-jxl = "hcc.codecs.float_jxl:HccFloatJxlCodec"
 hcc-uint16-jxl = "hcc.codecs.uint16_jxl:HccUint16JxlCodec"
 hcc-uint16-jxl-pyramid = "hcc.codecs.uint16_jxl_pyramid:HccUint16JxlPyramidCodec"
 # the ids before 0.5.0, so that existing stores still open
