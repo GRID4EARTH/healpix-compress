@@ -14,7 +14,7 @@ from zarr.registry import get_pipeline_class
 
 from hcc.codecs.decompose import parse_codec
 from hcc.codecs.packing import pack_array, pack_buffers, unpack_array, unpack_buffers
-from hcc.codecs.utils import _codec_pipeline_as_json
+from hcc.codecs.utils import _codec_pipeline_as_json, check_nested_1d_chunks, reject_nan
 from hcc.compression import dct
 
 
@@ -80,6 +80,10 @@ class HccDctCodec(ArrayBytesCodec):
             )
 
         return cls(**configuration_parsed)
+
+    def validate(self, *, shape, dtype, chunk_grid) -> None:
+        """Refuse chunks other than one nested parent cell (1-D, 4**delta cells)."""
+        check_nested_1d_chunks(self.name, chunk_grid)
 
     def evolve_from_array_spec(self, array_spec: ArraySpec) -> Self:
         value_dtype = array_spec.dtype
@@ -154,7 +158,9 @@ class HccDctCodec(ArrayBytesCodec):
         # 4. convert byte length array to bytes
         # 5. concatenate
 
-        compressed = self.compress(chunk_array.as_numpy_array())
+        values = chunk_array.as_numpy_array()
+        reject_nan(self.name, values)
+        compressed = self.compress(values)
 
         prototype = numpy_buffer_prototype()
 

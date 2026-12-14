@@ -26,3 +26,25 @@ The default ``decoding_speed=2`` is not written to the array metadata, so
 healpix-compress 0.3.x reads those stores. A store written with
 ``decoding_speed=0`` or ``1`` needs healpix-compress 0.4.0 or later: 0.3.x
 raises a ``TypeError`` on the unknown key.
+
+What each codec accepts
+-----------------------
+
+.. list-table::
+   :header-rows: 1
+
+   * - Codec
+     - Chunks
+     - NaN
+   * - ``hcc-float-jxl``, ``hcc-uint16-jxl``, ``hcc-uint16-jxl-pyramid``
+     - leading axes allowed; last axis of :math:`4^\delta` cells
+     - kept
+   * - ``hcc-decompose`` (with ``hcc-grad-dct`` or ``hcc-grad-dwt``), ``hcc-dct``
+     - 1-D only, :math:`4^\delta` cells
+     - refused when writing
+
+The 1-D codecs refuse other chunks when the array is created, and refuse
+NaN when a chunk is written: NaN did not read back as NaN. Reading stores
+written before is unchanged. ``hcc-grad-dct`` and ``hcc-grad-dwt`` code the
+residual of ``hcc-decompose`` and are refused on their own; use
+:func:`hcc.preset`, which wraps them.
