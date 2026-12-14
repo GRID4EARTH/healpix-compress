@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from zarr.abc.codec import Codec
 
 
-def preset(codec: str, name: str) -> list[Codec]:
+def preset(codec: str, name: str, **parameters) -> list[Codec]:
     """lookup codec presets and generate a codec pipeline
 
     See :doc:`/codecs` for the codecs and their presets.
@@ -17,12 +17,24 @@ def preset(codec: str, name: str) -> list[Codec]:
         The name of the codec as declared by its `name` class attribute.
     name : str
         The name of the preset.
+    **parameters
+        Parameters of the preset; only ``hcc-float-jxl`` takes any (its error
+        bound, see :func:`hcc.codecs.float_jxl.lookup_preset`).
 
     Returns
     -------
     codecs : list of codec
         The codec pipeline as a list of codecs.
     """
+
+    if codec == "hcc-float-jxl":
+        from hcc.codecs.float_jxl import lookup_preset
+
+        return lookup_preset(name, **parameters)
+    if parameters:
+        raise TypeError(
+            f"presets of {codec} take no parameters, got {sorted(parameters)}"
+        )
 
     match codec:
         case "hcc-grad-dct":

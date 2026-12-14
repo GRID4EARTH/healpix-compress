@@ -183,3 +183,91 @@ class HccFloatJxlCodec(ArrayBytesCodec):
             ),
         )
         return chunk_spec.prototype.buffer.from_bytes(stream)
+
+
+#: The kinds of field :func:`lookup_preset` knows, and the bound parameters
+#: each one takes: required, optional.
+PRESET_KINDS = {
+    "scalar": (("abs_error",), ()),
+    "wind": (("abs_error",), ()),
+    "fraction": (("abs_error",), ()),
+    "masked": (("abs_error",), ()),
+    "positive": (("abs_error", "rel_error"), ()),
+    "profile": (("abs_error",), ("range_error",)),
+}
+
+
+def lookup_preset(
+    kind: str,
+    *,
+    abs_error: float | None = None,
+    rel_error: float | None = None,
+    range_error: float | None = None,
+    effort: int = float_jxl.DEFAULT_EFFORT,
+) -> list[HccFloatJxlCodec]:
+    """Build the serializer for a kind of field, with the bound given.
+
+    The bound is always given by the caller: its value belongs to the
+    variable, not to this package.
+
+    Parameters
+    ----------
+    kind : {'scalar', 'wind', 'fraction', 'masked', 'positive', 'profile'}
+        * ``'scalar'``, ``'wind'``, ``'fraction'``, ``'masked'``: an absolute
+          bound, ``abs_error``. They differ only by name (temperature or
+          pressure, signed wind components, fractions in [0, 1], fields with
+          NaN); NaN is exact in every kind. Decoded fractions may leave
+          [0, 1] by up to ``abs_error``.
+        * ``'positive'``: ``abs_error + rel_error |x|``, for non-negative
+          intermittent fields (precipitation, cloud water): zero stays zero
+          and no negative value appears.
+        * ``'profile'``: ``abs_error + range_error S`` with ``S`` the span of
+          each row, for fields whose range changes by orders of magnitude
+          between levels (specific humidity); ``range_error`` defaults to
+          :data:`hcc.compression.float_jxl.RANGE_ERROR_16BIT` and
+          ``abs_error`` is a floor.
+    abs_error, rel_error, range_error : float, optional
+        The bound, as :class:`HccFloatJxlCodec` takes it; which ones a kind
+        needs is listed above.
+    effort : int, default 3
+        JPEG XL encoder effort.
+
+    Returns
+    -------
+    list of HccFloatJxlCodec
+        The serializer, to pass as ``serializer=`` with ``compressors=None``.
+
+    Examples
+    --------
+    >>> lookup_preset("scalar", abs_error=0.01)
+    [HccFloatJxlCodec(abs_error=0.01, rel_error=0.0, effort=3, range_error=0.0)]
+    >>> lookup_preset("positive", abs_error=1e-7, rel_error=0.01)[0].rel_error
+    0.01
+    """
+    if kind not in PRESET_KINDS:
+        raise ValueError(
+            f"unknown preset for {HccFloatJxlCodec.name}: {kind!r}; "
+            f"expected one of {sorted(PRESET_KINDS)}"
+        )
+    required, optional = PRESET_KINDS[kind]
+    given = {
+        name: value
+        for name, value in (
+            ("abs_error", abs_error),
+            ("rel_error", rel_error),
+            ("range_error", range_error),
+        )
+        if value is not None
+    }
+    missing = [name for name in required if name not in given]
+    if missing:
+        raise TypeError(
+            f"the {kind!r} preset needs {', '.join(missing)}: "
+            "the bound of each variable is chosen by the caller"
+        )
+    extra = sorted(set(given) - set(required) - set(optional))
+    if extra:
+        raise TypeError(f"the {kind!r} preset does not take {', '.join(extra)}")
+    if kind == "profile":
+        given.setdefault("range_error", float_jxl.RANGE_ERROR_16BIT)
+    return [HccFloatJxlCodec(effort=effort, **given)]
