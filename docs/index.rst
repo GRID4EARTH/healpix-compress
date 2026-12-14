@@ -18,3 +18,4 @@ JPEG XL.
    bounds
    caveats
    api
+   whats-new
