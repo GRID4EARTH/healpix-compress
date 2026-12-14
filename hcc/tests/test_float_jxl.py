@@ -386,3 +386,225 @@ def test_overflowing_bound_never_writes_nan(abs_error, rel_error):
     )
     assert np.isfinite(restored).all()
     assert np.all(np.abs(restored - cells) <= abs_error + rel_error * np.abs(cells))
+
+
+def assert_rows_within_range_bound(restored, original, abs_error, range_error):
+    """Check the range-mode bound row by row (the span is the row's own)."""
+    rows_restored = np.asarray(restored).reshape(-1, np.shape(original)[-1])
+    rows_original = np.asarray(original).reshape(-1, np.shape(original)[-1])
+    for got, row in zip(rows_restored, rows_original):
+        np.testing.assert_array_equal(np.isnan(got), np.isnan(row))
+        finite = np.isfinite(row)
+        if not finite.any():
+            continue
+        error = np.abs(got[finite].astype(np.float64) - row[finite].astype(np.float64))
+        bound = float_jxl.error_bound(
+            row[finite], abs_error=abs_error, range_error=range_error, dtype=row.dtype
+        )
+        assert np.all(error <= bound), float(np.max(error - bound))
+
+
+def humidity_levels(rng, n_levels=25, delta=5):
+    """Rows whose range goes from about 1e-6 (upper levels) to 2e-2 (lower)."""
+    scales = np.logspace(-6, np.log10(2e-2), n_levels)
+    return np.stack(
+        [
+            (scale * (1.2 + smooth_row(rng, delta, dtype="float64"))).astype("float32")
+            for scale in scales
+        ]
+    )
+
+
+class TestRowRange:
+    ABS = 1e-12
+    RANGE = float_jxl.RANGE_ERROR_16BIT
+
+    def test_one_configuration_for_all_levels(self):
+        rng = np.random.default_rng(20)
+        levels = humidity_levels(rng)
+
+        streams = [
+            float_jxl.encode(row, abs_error=self.ABS, range_error=self.RANGE)
+            for row in levels
+        ]
+        restored = np.stack([float_jxl.decode(s) for s in streams])
+
+        assert all(
+            float_jxl.stream_info(s)["mode"] == float_jxl.MODE_JXL for s in streams
+        )
+        assert_rows_within_range_bound(restored, levels, self.ABS, self.RANGE)
+
+    def test_step_follows_the_row_span(self):
+        rng = np.random.default_rng(21)
+        levels = humidity_levels(rng, n_levels=3)
+
+        steps = [
+            float_jxl.stream_info(
+                float_jxl.encode(row, abs_error=self.ABS, range_error=self.RANGE)
+            )["step"]
+            for row in levels
+        ]
+        spans = np.ptp(levels.astype("float64"), axis=1)
+
+        np.testing.assert_allclose(
+            steps, 2 * (self.ABS + self.RANGE * spans), rtol=1e-12
+        )
+
+    def test_no_coarser_than_16_bit_packing(self):
+        # the error stays within half the step of a 16-bit packing of each row
+        rng = np.random.default_rng(22)
+        levels = humidity_levels(rng, n_levels=5).astype("float64")
+
+        for row in levels:
+            restored = float_jxl.decode(
+                float_jxl.encode(row, abs_error=self.ABS, range_error=self.RANGE)
+            )
+            packing_half_step = np.ptp(row) / 65535 / 2
+            assert (
+                np.max(np.abs(restored - row)) <= packing_half_step * 1.0003 + self.ABS
+            )
+
+    def test_absolute_bound_alone_falls_back_on_the_lower_levels(self):
+        # why the mode exists: a bound fine enough for the upper levels does
+        # not fit the lower ones in 16 bits
+        rng = np.random.default_rng(23)
+        levels = humidity_levels(rng)
+        abs_error = np.ptp(levels[0].astype("float64")) / 60000 / 2
+
+        modes = [
+            float_jxl.stream_info(float_jxl.encode(row, abs_error=abs_error))["mode"]
+            for row in levels
+        ]
+
+        assert modes[0] == float_jxl.MODE_JXL
+        assert modes[-1] == float_jxl.MODE_EXACT
+
+    def test_constant_row(self):
+        cells = np.full(4**3, 0.0123, dtype="float32")
+
+        restored = float_jxl.decode(
+            float_jxl.encode(cells, abs_error=self.ABS, range_error=self.RANGE)
+        )
+
+        assert_rows_within_range_bound(restored, cells, self.ABS, self.RANGE)
+
+    def test_nan_and_infinities(self):
+        rng = np.random.default_rng(24)
+        cells = humidity_levels(rng, n_levels=1)[0]
+        cells[::5] = np.nan
+        restored = float_jxl.decode(
+            float_jxl.encode(cells, abs_error=self.ABS, range_error=self.RANGE)
+        )
+        assert_rows_within_range_bound(restored, cells, self.ABS, self.RANGE)
+
+        cells[3] = np.inf
+        stream = float_jxl.encode(cells, abs_error=self.ABS, range_error=self.RANGE)
+        assert float_jxl.stream_info(stream)["mode"] == float_jxl.MODE_EXACT
+        np.testing.assert_array_equal(float_jxl.decode(stream), cells)
+
+    @pytest.mark.parametrize(
+        ("rel_error", "range_error"),
+        [(0.0, 1e-7), (0.0, 0.6), (0.0, -1e-3), (1e-3, 1e-3)],
+    )
+    def test_invalid_range_bound(self, rel_error, range_error):
+        with pytest.raises(ValueError):
+            float_jxl.encode(
+                np.zeros(4, "float32"),
+                abs_error=1.0,
+                rel_error=rel_error,
+                range_error=range_error,
+            )
+
+    @settings(max_examples=60, deadline=None)
+    @given(
+        data=hnp.arrays(
+            st.sampled_from([np.float32, np.float64]),
+            st.sampled_from([1, 4, 16, 64]),
+            elements=st.one_of(
+                st.floats(-1e6, 1e6, width=32),
+                st.floats(-0.0009765625, 0.0009765625, width=32),
+                st.floats(width=32),
+            ),
+        ),
+        abs_error=st.sampled_from([1e-12, 1e-6, 1e-2]),
+        range_error=st.sampled_from([float_jxl.RANGE_ERROR_16BIT, 1e-4, 0.01, 0.5]),
+    )
+    def test_bound_property(self, data, abs_error, range_error):
+        restored = float_jxl.decode(
+            float_jxl.encode(data, abs_error=abs_error, range_error=range_error),
+            size=data.size,
+        )
+
+        if np.isinf(data).any():
+            np.testing.assert_array_equal(restored, data)
+        else:
+            assert_rows_within_range_bound(restored, data, abs_error, range_error)
+
+
+class TestHccFloatJxlCodecRowRange:
+    def test_serialization(self):
+        codec = HccFloatJxlCodec(abs_error=1e-12, range_error=1e-4)
+
+        assert codec.to_dict()["configuration"]["range_error"] == 1e-4
+        assert HccFloatJxlCodec.from_dict(codec.to_dict()) == codec
+
+    def test_zero_range_error_is_not_written(self):
+        # the metadata of the other modes stays as before
+        configuration = HccFloatJxlCodec(abs_error=0.01).to_dict()["configuration"]
+
+        assert "range_error" not in configuration
+
+    def test_rejects_range_with_relative(self):
+        with pytest.raises(ValueError, match="both"):
+            HccFloatJxlCodec(abs_error=1e-9, rel_error=1e-3, range_error=1e-4)
+
+    def test_zarr_roundtrip_time_level_cells(self):
+        rng = np.random.default_rng(30)
+        data = np.stack([humidity_levels(rng, n_levels=25, delta=4) for _ in range(3)])
+        data[1, 20, ::9] = np.nan
+        codec = HccFloatJxlCodec(
+            abs_error=1e-12, range_error=float_jxl.RANGE_ERROR_16BIT
+        )
+
+        store = zarr.storage.MemoryStore()
+        z = zarr.create_array(
+            store,
+            shape=data.shape,
+            chunks=(3, 5, 4**4),
+            dtype="float32",
+            fill_value=float("nan"),
+            serializer=codec,
+            compressors=None,
+            dimension_names=["time", "pressure", "cells"],
+        )
+        z[:] = data
+
+        reopened = zarr.open_array(store, mode="r")
+        assert_rows_within_range_bound(
+            reopened[:], data, 1e-12, float_jxl.RANGE_ERROR_16BIT
+        )
+        metadata = json.loads(store._store_dict["zarr.json"].to_bytes())
+        assert metadata["codecs"] == [codec.to_dict()]
+
+
+def test_range_step_overflow_falls_back_to_exact():
+    cells = np.array([-1e308, 0.0, 1e308, 0.0])
+    restored = float_jxl.decode(
+        float_jxl.encode(
+            cells, abs_error=1e-12, range_error=float_jxl.RANGE_ERROR_16BIT
+        )
+    )
+    np.testing.assert_array_equal(restored, cells)
+
+
+def test_range_rounding_at_dtype_maximum_stays_finite():
+    top = np.finfo("float32").max
+    cells = np.array([0.0, top, top, 0.0], dtype="float32")
+    restored = float_jxl.decode(
+        float_jxl.encode(cells, abs_error=1e-12, range_error=0.3)
+    )
+    assert np.isfinite(restored).all()
+    assert np.isfinite(
+        float_jxl.error_bound(cells, abs_error=1e-12, range_error=0.3)
+    ).all()
+    assert_rows_within_range_bound(restored, cells, 1e-12, 0.3)

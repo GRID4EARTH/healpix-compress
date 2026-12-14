@@ -31,8 +31,9 @@ class HccFloatJxlCodec(ArrayBytesCodec):
     """Zarr ArrayBytesCodec: error-bounded lattice per row plus lossless JPEG XL.
 
     For float32 or float64 arrays. Every finite value is restored within
-    :math:`a + r|x|` of the original, with :math:`a` the ``abs_error`` and
-    :math:`r` the ``rel_error``; ``NaN`` and infinities are restored exactly.
+    :math:`a + r|x| + fS` of the original, with :math:`a` the ``abs_error``,
+    :math:`r` the ``rel_error``, :math:`f` the ``range_error`` and :math:`S`
+    the span of the value's row; ``NaN`` and infinities are restored exactly.
     Each chunk must hold nested chunks of :math:`4^\\delta` cells along its last
     axis; leading axes (time, pressure level, ...) are free and each row is
     coded on its own, with its own offset, so one bound serves rows of very
@@ -47,6 +48,16 @@ class HccFloatJxlCodec(ArrayBytesCodec):
         The relative bound :math:`r`; ``0``, or in :math:`[10^{-6}, 1]` to
         round the logarithm of the values instead (fields that are mostly
         small with a long tail, or span several decades).
+    range_error : float, default 0.0
+        The bound as a fraction of each row's span; ``0``, or at least
+        :data:`hcc.compression.float_jxl.MIN_RANGE_ERROR`. The step then
+        follows each row's range, like a 16-bit packing per field
+        (:data:`hcc.compression.float_jxl.RANGE_ERROR_16BIT`), so one
+        configuration serves rows whose range changes by orders of magnitude
+        (humidity across pressure levels). The rounding to the array dtype,
+        one spacing at the row's largest magnitude, is then allowed on top of
+        the bound. Only with ``rel_error = 0``; written
+        to ``zarr.json`` only when it is not ``0``.
     effort : int, default 3
         JPEG XL encoder effort in :math:`[1, 9]`; the decoded values do not
         depend on it.
@@ -68,9 +79,12 @@ class HccFloatJxlCodec(ArrayBytesCodec):
     abs_error: float
     rel_error: float = 0.0
     effort: int = float_jxl.DEFAULT_EFFORT
+    range_error: float = 0.0
 
     def __post_init__(self) -> None:
-        float_jxl.check_error_bound(float(self.abs_error), float(self.rel_error))
+        float_jxl.check_error_bound(
+            float(self.abs_error), float(self.rel_error), float(self.range_error)
+        )
         if not 1 <= int(self.effort) <= 9:
             raise ValueError(f"effort must be in [1, 9], got {self.effort!r}")
 
@@ -100,14 +114,14 @@ class HccFloatJxlCodec(ArrayBytesCodec):
         dict
             JSON-serialisable representation for storage in ``zarr.json``.
         """
-        return {
-            "name": self.name,
-            "configuration": {
-                "abs_error": float(self.abs_error),
-                "rel_error": float(self.rel_error),
-                "effort": int(self.effort),
-            },
+        configuration = {
+            "abs_error": float(self.abs_error),
+            "rel_error": float(self.rel_error),
+            "effort": int(self.effort),
         }
+        if self.range_error:
+            configuration["range_error"] = float(self.range_error)
+        return {"name": self.name, "configuration": configuration}
 
     def validate(self, *, shape, dtype, chunk_grid) -> None:
         """Reject arrays this codec cannot store.
@@ -164,6 +178,7 @@ class HccFloatJxlCodec(ArrayBytesCodec):
                 float_jxl.encode,
                 abs_error=float(self.abs_error),
                 rel_error=float(self.rel_error),
+                range_error=float(self.range_error),
                 effort=int(self.effort),
             ),
         )
