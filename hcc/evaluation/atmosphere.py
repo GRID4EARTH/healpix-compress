@@ -160,11 +160,8 @@ def candidates(entry: dict) -> list[tuple[str, dict]]:
     bound = {
         k: entry[k] for k in ("abs_error", "rel_error", "range_error") if k in entry
     }
-    coarse = dict(bound)
-    if "range_error" in coarse:
-        coarse["range_error"] = min(4 * coarse["range_error"], 0.5)
-    else:
-        coarse["abs_error"] = 4 * coarse["abs_error"]
+    [fine] = lookup_preset(entry["kind"], **bound)
+    coarse = coarser(fine)
     return [
         ("zarr default (zstd)", {}),
         (
@@ -178,34 +175,61 @@ def candidates(entry: dict) -> list[tuple[str, dict]]:
         (
             "hcc-float-jxl",
             {
-                "serializer": lookup_preset(entry["kind"], **bound)[0],
+                "serializer": fine,
                 "compressors": None,
             },
         ),
         (
             "hcc-float-jxl, bound x4",
             {
-                "serializer": lookup_preset(entry["kind"], **coarse)[0],
+                "serializer": coarse,
                 "compressors": None,
             },
         ),
     ]
 
 
-def allowed_error(values: np.ndarray, codec) -> np.ndarray | None:
-    """The bound of ``hcc-float-jxl`` for every value, row by row; ``None`` otherwise."""
+def coarser(codec, factor: float = 4.0):
+    """*codec* with every non-zero component of its bound times *factor*.
+
+    The components are kept within the limits the codec accepts.
+    """
+    from hcc.codecs.float_jxl import HccFloatJxlCodec
+
+    return HccFloatJxlCodec(
+        abs_error=factor * codec.abs_error,
+        rel_error=min(factor * codec.rel_error, 1.0),
+        range_error=min(factor * codec.range_error, 0.5),
+        effort=codec.effort,
+    )
+
+
+def allowed_error(
+    values: np.ndarray, codec, row_cells: int | None = None
+) -> np.ndarray | None:
+    """The bound of ``hcc-float-jxl`` for every value; ``None`` otherwise.
+
+    The codec codes each chunk's last axis as one row, so the range-based part
+    of the bound is computed over the same rows: *row_cells* is the chunk size
+    along the last axis (the whole axis by default). A partial last chunk is
+    padded with NaN, which the bound ignores.
+    """
     if getattr(codec, "name", None) != "hcc-float-jxl":
         return None
-    rows = values.reshape(-1, values.shape[-1])
+    n = values.shape[-1]
+    row_cells = row_cells or n
+    rows = values.reshape(-1, n)
     out = np.empty(rows.shape, dtype=np.float64)
     for i, row in enumerate(rows):
-        out[i] = float_jxl.error_bound(
-            np.where(np.isfinite(row), row, np.nan),
-            abs_error=codec.abs_error,
-            rel_error=codec.rel_error,
-            range_error=codec.range_error,
-            dtype=values.dtype,
-        )
+        for start in range(0, n, row_cells):
+            part = row[start : start + row_cells]
+            out[i, start : start + row_cells] = float_jxl.error_bound(
+                np.where(np.isfinite(part), part, np.nan),
+                abs_error=codec.abs_error,
+                rel_error=codec.rel_error,
+                range_error=codec.range_error,
+                dtype=values.dtype,
+            )
     return out.reshape(values.shape)
 
 
@@ -274,12 +298,13 @@ def measure(values: np.ndarray, label: str, settings: dict, *, chunks) -> dict:
     result["zeros_kept"] = bool(np.all(restored[zeros] == 0))
 
     serializer = settings.get("serializer")
-    bound = allowed_error(values, serializer)
+    bound = allowed_error(values, serializer, row_cells=chunks[-1])
     if bound is not None:
         with np.errstate(invalid="ignore", divide="ignore"):
             ratio = np.abs(restored.astype(np.float64) - values) / bound
-        result["max_error_over_bound"] = float(
-            np.nanmax(np.where(finite, ratio, np.nan))
+        # None (JSON null) when no value is finite, like the other metrics
+        result["max_error_over_bound"] = (
+            float(np.max(ratio[finite])) if finite.any() else None
         )
         exact, total = _exact_rows(store._store_dict, chunks)
         result["rows_stored_exactly"] = exact

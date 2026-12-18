@@ -173,3 +173,44 @@ def test_spectrum_summary_without_healpy_or_with_nan():
     values[0] = np.nan
 
     assert atmosphere.spectrum_summary(values, values) is None
+
+
+def test_allowed_error_follows_the_codec_rows():
+    from hcc.codecs.float_jxl import HccFloatJxlCodec
+
+    codec = HccFloatJxlCodec(abs_error=1e-12, range_error=0.25)
+    values = np.concatenate([np.linspace(0, 1, 16), np.linspace(0, 100, 16)])
+    bound = atmosphere.allowed_error(values, codec, row_cells=16)
+    assert bound[:16].max() < 1.0 < bound[16:].min()
+
+
+@pytest.mark.parametrize(
+    ("entry", "expected"),
+    [
+        (
+            {"kind": "positive", "abs_error": 1e-7, "rel_error": 0.01},
+            (4e-7, 0.04, 0.0),
+        ),
+        ({"kind": "profile", "abs_error": 1e-12}, None),
+    ],
+)
+def test_coarse_candidate_scales_every_component(entry, expected):
+    from hcc.codecs.float_jxl import lookup_preset
+
+    labels = dict(atmosphere.candidates(entry))
+    fine = lookup_preset(entry["kind"], **{k: v for k, v in entry.items() if k != "kind"})[0]
+    coarse = labels["hcc-float-jxl, bound x4"]["serializer"]
+    if expected is None:
+        expected = (4 * fine.abs_error, 0.0, min(4 * fine.range_error, 0.5))
+    assert (coarse.abs_error, coarse.rel_error, coarse.range_error) == pytest.approx(
+        expected
+    )
+
+
+def test_all_nan_values_give_a_json_ratio():
+    values = np.full((2, 16), np.nan, dtype="float32")
+    [codec] = atmosphere.candidates({"kind": "scalar", "abs_error": 0.1})[3:4]
+    result = atmosphere.measure(values, "hcc", codec[1], chunks=(1, 16))
+    result.pop("_restored")
+    assert result["max_error_over_bound"] is None
+    json.dumps(result, allow_nan=False)
