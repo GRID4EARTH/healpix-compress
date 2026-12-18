@@ -368,3 +368,21 @@ class TestHccFloatJxlCodec:
         import hcc  # noqa: F401
 
         assert get_codec_class("hcc-float-jxl") is HccFloatJxlCodec
+
+
+def test_exact_fallback_accepts_strided_cells():
+    cells = np.arange(8, dtype="float32")[::2]
+    restored = float_jxl.decode(float_jxl.encode(cells, abs_error=1e-20))
+    np.testing.assert_array_equal(restored, cells)
+
+
+@pytest.mark.parametrize(
+    ("abs_error", "rel_error"), [(1e308, 0.0), (1e308, 1e-6)]
+)
+def test_overflowing_bound_never_writes_nan(abs_error, rel_error):
+    cells = np.linspace(-1.0, 1.0, 16, dtype="float64")
+    restored = float_jxl.decode(
+        float_jxl.encode(cells, abs_error=abs_error, rel_error=rel_error)
+    )
+    assert np.isfinite(restored).all()
+    assert np.all(np.abs(restored - cells) <= abs_error + rel_error * np.abs(cells))

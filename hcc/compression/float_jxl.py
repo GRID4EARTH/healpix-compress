@@ -175,6 +175,7 @@ def _header(
 
 
 def _encode_exact(cells: np.ndarray, header: bytes) -> bytes:
+    cells = np.ascontiguousarray(cells)
     shuffled = cells.view(np.uint8).reshape(-1, cells.dtype.itemsize).T
     return header + zlib.compress(np.ascontiguousarray(shuffled).tobytes(), 6)
 
@@ -243,10 +244,10 @@ def encode(
         return _encode_exact(cells, exact)
 
     step = _step(finite, dtype, abs_error, rel_error)
-    if not step > 0:
+    if not (math.isfinite(step) and step > 0 and math.isfinite(c)):
         return _encode_exact(cells, exact)
     t = _forward(finite, transform, c) / step
-    if np.max(np.abs(t)) >= _MAX_INDEX:
+    if not np.isfinite(t).all() or np.max(np.abs(t)) >= _MAX_INDEX:
         return _encode_exact(cells, exact)
     k = np.rint(t)
     k_min = float(k.min())
@@ -254,10 +255,12 @@ def encode(
         return _encode_exact(cells, exact)
 
     # reconstruct as the decoder will, in the output dtype, and check every cell
-    restored = _inverse(k * step, transform, c).astype(dtype).astype(np.float64)
-    if np.any(
-        np.abs(restored - finite)
-        > error_bound(finite, abs_error=abs_error, rel_error=rel_error)
+    # with huge bounds the arithmetic can overflow: a non-finite value never passes
+    with np.errstate(over="ignore", invalid="ignore"):
+        restored = _inverse(k * step, transform, c).astype(dtype).astype(np.float64)
+        err = np.abs(restored - finite)
+    if not np.isfinite(err).all() or np.any(
+        err > error_bound(finite, abs_error=abs_error, rel_error=rel_error)
     ):
         return _encode_exact(cells, exact)
 
