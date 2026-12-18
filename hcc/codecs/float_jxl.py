@@ -55,8 +55,8 @@ class HccFloatJxlCodec(ArrayBytesCodec):
         (:data:`hcc.compression.float_jxl.RANGE_ERROR_16BIT`), so one
         configuration serves rows whose range changes by orders of magnitude
         (humidity across pressure levels). The rounding to the array dtype,
-        one spacing at the row's largest magnitude, is then allowed on top of
-        the bound. Only with ``rel_error = 0``; written
+        the dtype epsilon times the row's largest magnitude, is then allowed
+        on top of the bound. Only with ``rel_error = 0``; written
         to ``zarr.json`` only when it is not ``0``.
     effort : int, default 3
         JPEG XL encoder effort in :math:`[1, 9]`; the decoded values do not
