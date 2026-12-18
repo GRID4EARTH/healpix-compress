@@ -32,7 +32,6 @@ _LOSSLESS = {
     "numcodecs.lzma",
     "numcodecs.bz2",
     "numcodecs.shuffle",
-    "numcodecs.delta",
     "numcodecs.crc32",
     "numcodecs.adler32",
     "numcodecs.fletcher32",
@@ -41,8 +40,9 @@ _LOSSLESS = {
 _FLOAT_JXL_DEFINITION = (
     "|x' - x| <= abs_error + rel_error*|x| + range_error*S for every finite value x, "
     "S being the span of the finite values of its row (the 4**delta cells of one "
-    "parent cell at one index of the leading axes); with range_error > 0, one "
-    "spacing of the array dtype at the row's largest magnitude is allowed on top. "
+    "parent cell at one index of the leading axes); with range_error > 0, the "
+    "machine epsilon of the array dtype times the row's largest magnitude is "
+    "allowed on top. "
     "NaN and infinities are exact."
 )
 
@@ -96,11 +96,9 @@ def _describe(codec: dict[str, Any]) -> dict[str, Any]:
             "clipping_possible": False,
             "definition": _FLOAT_JXL_DEFINITION,
         }
-    if name in ("hcc-uint16-jxl", "hcc-sentinel2") or (
-        name in ("hcc-uint16-jxl-pyramid", "hcc-sentinel2-pyramid")
-        and float(configuration.get("relative_step", 0.57)) == 0
-        and float(configuration.get("min_step", 1.0)) == 1
-    ):
+    # the pyramid codecs are not listed: their residuals are clipped to 16 bits,
+    # which can exceed any step even for inputs inside the representable range
+    if name in ("hcc-uint16-jxl", "hcc-sentinel2"):
         q = float(configuration.get("quantification_value", 10000.0))
         return {
             "codec": name,
@@ -120,6 +118,23 @@ def _describe(codec: dict[str, Any]) -> dict[str, Any]:
         "bounded": False,
         "definition": "lossy: the error is not bounded per value",
     }
+
+
+def _lossless(codec: dict[str, Any]) -> bool:
+    name = codec.get("name")
+    if name == "numcodecs.delta":
+        # differences then a cumulative sum restore integers exactly (modulo
+        # wrap-around) but not floats; a narrower astype loses values too
+        import numpy as np
+
+        configuration = codec.get("configuration") or {}
+        try:
+            dtype = np.dtype(configuration.get("dtype"))
+            astype = np.dtype(configuration.get("astype") or dtype)
+        except TypeError:
+            return False
+        return np.issubdtype(dtype, np.integer) and astype == dtype
+    return name in _LOSSLESS
 
 
 def error_bound(codecs) -> dict[str, Any] | None:
@@ -152,7 +167,7 @@ def error_bound(codecs) -> dict[str, Any] | None:
     >>> error_bound([{"name": "bytes"}, {"name": "zstd", "configuration": {"level": 0}}]) is None
     True
     """
-    lossy = [c for c in _flatten(_as_dicts(codecs)) if c.get("name") not in _LOSSLESS]
+    lossy = [c for c in _flatten(_as_dicts(codecs)) if not _lossless(c)]
     if not lossy:
         return None
     if len(lossy) == 1:

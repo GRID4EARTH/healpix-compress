@@ -61,7 +61,8 @@ package.
    [humidity] = hcc.preset("hcc-float-jxl", "profile", abs_error=1e-12)
 
 Decoded fractions may leave [0, 1] by up to ``abs_error``. In the ``profile``
-kind, the rounding to float32 (one spacing at the row's largest magnitude)
+kind, the rounding to float32 (float32 epsilon times the row's largest
+magnitude)
 is allowed on top of the bound, as for 16-bit packed values decoded to
 float32.
 

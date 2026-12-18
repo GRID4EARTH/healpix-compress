@@ -172,3 +172,42 @@ class TestErrorBound:
 
     def test_attribute_name(self):
         assert hcc.ERROR_BOUND_ATTRIBUTE == "hcc_error_bound"
+
+
+def test_pyramid_is_not_bounded_even_with_unit_steps():
+    # residuals are clipped to 16 bits: an in-range input can still lose 32767
+    from hcc.compression import uint16_jxl_pyramid
+
+    groups = [[1, 65535, 65535, 65535], [65535, 1, 1, 1], [1, 1, 1, 1], [65535] * 4]
+    cells = np.array(sum(groups, []), dtype="float32")
+    config = {"quantification_value": 1.0, "add_offset": 0.0}
+    restored = uint16_jxl_pyramid.decode(
+        uint16_jxl_pyramid.encode(cells, relative_step=0, min_step=1, **config),
+        **config,
+    )
+    assert np.abs(restored - cells).max() > 0.5
+    bound = hcc.error_bound(
+        [
+            {
+                "name": "hcc-uint16-jxl-pyramid",
+                "configuration": {"relative_step": 0, "min_step": 1, **config},
+            }
+        ]
+    )
+    assert bound["bounded"] is False
+
+
+@pytest.mark.parametrize(
+    ("configuration", "lossless"),
+    [
+        ({"dtype": "<i4"}, True),
+        ({"dtype": "<i4", "astype": "<i4"}, True),
+        ({"dtype": "<i4", "astype": "<i2"}, False),
+        ({"dtype": "<f8"}, False),
+    ],
+)
+def test_delta_is_lossless_only_for_integers(configuration, lossless):
+    bound = hcc.error_bound(
+        [{"name": "numcodecs.delta", "configuration": configuration}]
+    )
+    assert (bound is None) is lossless
