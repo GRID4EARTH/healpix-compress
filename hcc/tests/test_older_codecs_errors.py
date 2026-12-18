@@ -71,3 +71,14 @@ def test_residual_codecs_refused_on_their_own(codec):
             dtype="float32",
             filters=[codec],
         )
+
+
+def test_suggests_only_registered_codecs():
+    from zarr.registry import get_codec_class
+
+    from hcc.codecs.utils import _alternatives
+
+    message = _alternatives()
+    for name in ("hcc-float-jxl", "hcc-uint16-jxl"):
+        if name in message:
+            get_codec_class(name)

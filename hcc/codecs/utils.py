@@ -26,10 +26,21 @@ def _codec_pipeline_as_json(
     return [_codec_as_json(codec) for codec in codecs]
 
 
-_ALTERNATIVES = (
-    "use hcc-float-jxl or hcc-uint16-jxl, which code each row of a chunk with "
-    "leading axes and keep NaN"
-)
+def _alternatives() -> str:
+    """The row codecs to suggest instead, among those this install registers."""
+    from zarr.registry import get_codec_class
+
+    names = []
+    for name in ("hcc-float-jxl", "hcc-uint16-jxl"):
+        try:
+            get_codec_class(name)
+        except Exception:  # unknown codec (UnknownCodecError or KeyError)
+            continue
+        names.append(name)
+    return (
+        f"use {' or '.join(names) or 'hcc-uint16-jxl'}, which code each row of a "
+        "chunk with leading axes and keep NaN"
+    )
 
 
 def check_nested_1d_chunks(name: str, chunk_grid) -> None:
@@ -47,7 +58,7 @@ def check_nested_1d_chunks(name: str, chunk_grid) -> None:
     if len(chunk_shape) != 1 or size <= 0 or 4**delta != size:
         raise ValueError(
             f"{name} codes 1-D chunks of 4**delta cells (one nested parent cell) only; "
-            f"got chunks of shape {chunk_shape}: {_ALTERNATIVES}"
+            f"got chunks of shape {chunk_shape}: {_alternatives()}"
         )
 
 
@@ -59,5 +70,5 @@ def reject_nan(name: str, values) -> None:
         if n_nan:
             raise ValueError(
                 f"{name} cannot store NaN: the chunk holds {n_nan} NaN cells, which would "
-                f"not read back as NaN; {_ALTERNATIVES}"
+                f"not read back as NaN; {_alternatives()}"
             )

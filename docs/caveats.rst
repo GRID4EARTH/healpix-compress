@@ -36,7 +36,7 @@ What each codec accepts
    * - Codec
      - Chunks
      - NaN
-   * - ``hcc-float-jxl``, ``hcc-uint16-jxl``, ``hcc-uint16-jxl-pyramid``
+   * - ``hcc-uint16-jxl``, ``hcc-uint16-jxl-pyramid``
      - leading axes allowed; last axis of :math:`4^\delta` cells
      - kept
    * - ``hcc-decompose`` (with ``hcc-grad-dct`` or ``hcc-grad-dwt``), ``hcc-dct``
