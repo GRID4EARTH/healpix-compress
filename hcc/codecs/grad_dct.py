@@ -42,6 +42,18 @@ class HccGradDctCodec(ArrayArrayCodec):
         """Order of storage of the scalars calculated by this codec."""
         return list(self.dtypes.keys())
 
+    def validate(self, *, shape, dtype, chunk_grid) -> None:
+        """Refuse use outside hcc-decompose, whose residual pipeline it codes.
+
+        Zarr validates only the codecs of the array's own pipeline: this codec
+        is there only when it is used on its own, which cannot work (it needs
+        the prediction hcc-decompose provides).
+        """
+        raise ValueError(
+            f"{self.name} codes the residual of hcc-decompose and cannot be used on its "
+            f"own: use hcc.preset({self.name!r}, ...), which wraps it in hcc-decompose"
+        )
+
     @classmethod
     def from_dict(cls, data: dict[str, JSON]) -> Self:
         _, configuration_parsed = parse_named_configuration(
