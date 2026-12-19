@@ -91,6 +91,30 @@ pip install ./rust
 Deprecated codec ids remain registered so that existing stores stay readable.
 New examples and stores use `hcc-uint16-jxl` and `hcc-uint16-jxl-pyramid`.
 
+## Floating-point data within an error bound: `hcc-float-jxl`
+
+`hcc-float-jxl` stores float32 or float64 chunks so that every finite value comes back within a guaranteed bound, `|x' - x| <= abs_error + rel_error * |x|`; `NaN` and infinities come back exactly. There is no scale or offset to choose: each row (the cells of one nested parent cell, for each index of the leading axes such as time and pressure level) is rounded to a lattice set by the bound, with its own offset, de-interleaved into a square raster and stored as 16-bit integers with lossless JPEG XL.
+
+- `rel_error=0` rounds the values themselves, with a step just under `2 * abs_error` (smooth scalars, wind components, fractions, masked fields).
+- `rel_error>0` rounds `sign(x) * log(1 + |x| * rel_error / abs_error)`, so the error is about `abs_error` near zero and about `rel_error * |x|` far from it (precipitation, cloud water, fields that span several decades). Zero stays exactly zero.
+
+The encoder checks every cell against the bound in the array dtype. A row that does not fit (a span of more than 65 535 steps, infinities, or a bound finer than the float32 spacing) is stored exactly instead, its bytes shuffled and compressed with zlib; nothing is clipped. Each row stream carries the numbers needed to decode it. It needs `imagecodecs` (`pip install healpix-compress[jpegxl]`).
+
+```python
+from hcc.codecs.float_jxl import HccFloatJxlCodec
+
+z = root.create_array(
+    "t",
+    shape=(24, 25, 12 * 4**8),        # (time, pressure, cells) at level 8
+    chunks=(24, 1, 4**6),             # one level-2 parent cell per chunk row
+    dtype="float32",
+    fill_value=float("nan"),
+    serializer=HccFloatJxlCodec(abs_error=0.01),
+    compressors=None,
+    dimension_names=["time", "pressure", "cells"],
+)
+```
+
 ## Wavelet residuals: `hcc-grad-dwt`
 
 `hcc-grad-dwt` codes the residual of `hcc-decompose` with a multi-level 2-D wavelet transform: the approximation subband is kept lossless (float32), each detail subband is quantised to int8 or int16 with its own scale. It needs the optional dependency PyWavelets (`pip install healpix-compress[wavelets]`).

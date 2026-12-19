@@ -95,6 +95,37 @@ Zarr codec
    HccGradDwtCodec
    lookup_preset
 
+API Reference — float_jxl
+=========================
+
+.. currentmodule:: hcc.compression.float_jxl
+
+.. automodule:: hcc.compression.float_jxl
+   :no-members:
+   :no-undoc-members:
+
+.. autosummary::
+   :toctree: generated/
+   :template: function.rst
+
+   encode
+   decode
+   stream_info
+   error_bound
+   check_error_bound
+
+Zarr serializer
+---------------
+
+.. currentmodule:: hcc.codecs.float_jxl
+
+The codec id is ``hcc-float-jxl``.
+
+.. autosummary::
+   :toctree: generated/
+
+   HccFloatJxlCodec
+
 API Reference — uint16_jxl
 ==========================
 
