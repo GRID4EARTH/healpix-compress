@@ -5,9 +5,11 @@ rounded to an integer lattice whose step follows a guaranteed error bound,
 
 .. math::
 
-    |x' - x| \\le a + r\\,|x|,
+    |x' - x| \\le a + r\\,|x| + f\\,S,
 
-with :math:`a` the ``abs_error`` and :math:`r` the ``rel_error``, then
+with :math:`a` the ``abs_error``, :math:`r` the ``rel_error``, :math:`f` the
+``range_error`` and :math:`S` the span (largest minus smallest finite value)
+of the row, then
 de-interleaved from Morton order into a square raster
 (:func:`hcc.compression.zorder.expand_tile`) and stored as 16-bit integers with
 lossless JPEG XL. Unlike :mod:`hcc.compression.uint16_jxl`, there is no scale
@@ -18,7 +20,21 @@ pressure levels, temperature across the globe).
 Two lattices:
 
 * ``rel_error = 0``: the values themselves, with a step just under
-  :math:`2a`. Zero is on the lattice.
+  :math:`2(a + fS)`. Zero is on the lattice. With ``range_error = 0`` the step
+  is the same in every row; with ``range_error > 0`` it follows each row's own
+  span, the way 16-bit packing (GRIB simple packing, CF ``scale_factor``) sets
+  a step per field from its range: :data:`RANGE_ERROR_16BIT` puts every row on
+  a 16-bit lattice over its span, so a row never gets a coarser step than a
+  16-bit packing of a field that contains it. This serves fields whose range
+  changes by orders of magnitude from row to row (specific humidity or cloud
+  water across pressure levels) with one configuration per array. Such a
+  step can come close to the spacing of float32 values when a row's span is
+  small next to its values, so with ``range_error > 0`` the guarantee also
+  allows the rounding to the array dtype: the error is at most
+  :math:`a + fS + \\epsilon M`, :math:`\\epsilon` being the machine epsilon of
+  the dtype and :math:`M` the row's largest magnitude (at least one spacing
+  there, and finite up to the dtype maximum), as for 16-bit packed values
+  decoded to float32.
 * ``rel_error > 0``: :math:`y = \\operatorname{sign}(x)\\log(1 + |x| / c)` with
   :math:`c = a / r`, with a step just under :math:`2\\log(1 + r)`. The error is
   then at most :math:`a + r|x|`: about :math:`a` near zero and about
@@ -84,6 +100,15 @@ _DTYPE_CODES = {dtype: code for code, dtype in _DTYPES.items()}
 #: float32 would take most of the budget.
 MIN_REL_ERROR = 1e-6
 
+#: Smallest range bound: a row then spans at most 65 520 steps, inside the
+#: 65 535 numbers of the 16-bit raster.
+MIN_RANGE_ERROR = 1.0 / (2 * 65520)
+
+#: The range bound of a 16-bit lattice over each row's span: an error of at
+#: most half of :math:`S / 65520`, within 0.03 % of half the step of a 16-bit
+#: packing of the same values.
+RANGE_ERROR_16BIT = MIN_RANGE_ERROR
+
 #: Default JPEG XL effort: on 1024-cell rows of smooth fields, effort 3 is
 #: within about 1 % of effort 7 in size and encodes about five times faster.
 DEFAULT_EFFORT = 3
@@ -92,7 +117,9 @@ DEFAULT_EFFORT = 3
 _MAX_INDEX = 2.0**52
 
 
-def check_error_bound(abs_error: float, rel_error: float) -> None:
+def check_error_bound(
+    abs_error: float, rel_error: float, range_error: float = 0.0
+) -> None:
     """Reject an error bound the codec cannot guarantee.
 
     Parameters
@@ -102,6 +129,9 @@ def check_error_bound(abs_error: float, rel_error: float) -> None:
     rel_error : float
         The relative bound :math:`r`: ``0``, or in
         :math:`[10^{-6}, 1]`.
+    range_error : float, default 0.0
+        The bound :math:`f` as a fraction of the row's span: ``0``, or in
+        :math:`[1 / 131040, 0.5]`; only with ``rel_error = 0``.
     """
     if not (math.isfinite(abs_error) and abs_error > 0):
         raise ValueError(f"abs_error must be positive and finite, got {abs_error!r}")
@@ -109,26 +139,63 @@ def check_error_bound(abs_error: float, rel_error: float) -> None:
         raise ValueError(
             f"rel_error must be 0 or in [{MIN_REL_ERROR:g}, 1], got {rel_error!r}"
         )
+    if not (range_error == 0 or MIN_RANGE_ERROR <= range_error <= 0.5):
+        raise ValueError(
+            f"range_error must be 0 or in [{MIN_RANGE_ERROR:g}, 0.5], got {range_error!r}"
+        )
+    if range_error > 0 and rel_error > 0:
+        raise ValueError("range_error and rel_error cannot both be set")
 
 
 def error_bound(
-    values: npt.NDArray[np.floating], *, abs_error: float, rel_error: float = 0.0
+    values: npt.NDArray[np.floating],
+    *,
+    abs_error: float,
+    rel_error: float = 0.0,
+    range_error: float = 0.0,
+    dtype: npt.DTypeLike | None = None,
 ) -> npt.NDArray[np.float64]:
-    """The largest error allowed on each value, :math:`a + r|x|`.
+    """The largest error allowed on each value of one row, :math:`a + r|x| + fS`.
+
+    With ``range_error > 0``, the machine epsilon of *dtype* times the row's
+    largest magnitude (at least one spacing there) is allowed on top, for the
+    rounding to the array dtype.
 
     Parameters
     ----------
     values : numpy.ndarray
-        The original values.
-    abs_error, rel_error : float
+        The original values of one row.
+    abs_error, rel_error, range_error : float
         The bound.
+    dtype : dtype-like, optional
+        The array dtype; the dtype of *values* by default.
 
     Returns
     -------
     numpy.ndarray of float64
         Same shape as *values*.
     """
-    return abs_error + rel_error * np.abs(np.asarray(values, dtype=np.float64))
+    values = np.asarray(values)
+    dtype = np.dtype(dtype) if dtype is not None else values.dtype
+    values = values.astype(np.float64)
+    bound = abs_error + rel_error * np.abs(values)
+    if range_error:
+        finite = values[np.isfinite(values)]
+        if finite.size:
+            span = float(finite.max() - finite.min())
+            largest = float(np.max(np.abs(finite)))
+            # eps |x| is at least one spacing at |x| and, unlike np.spacing,
+            # stays finite at the largest value of the dtype
+            rounding = (
+                max(
+                    float(np.finfo(dtype).eps) * largest,
+                    float(np.finfo(dtype).smallest_subnormal),
+                )
+                if np.issubdtype(dtype, np.floating)
+                else 0.0
+            )
+            bound = bound + range_error * span + rounding
+    return bound
 
 
 def _forward(x: np.ndarray, transform: int, c: float) -> np.ndarray:
@@ -144,12 +211,21 @@ def _inverse(t: np.ndarray, transform: int, c: float) -> np.ndarray:
 
 
 def _step(
-    finite: np.ndarray, dtype: np.dtype, abs_error: float, rel_error: float
+    finite: np.ndarray,
+    dtype: np.dtype,
+    abs_error: float,
+    rel_error: float,
+    range_error: float = 0.0,
 ) -> float:
     """The lattice step, kept under the bound by the rounding of the output dtype."""
     if rel_error == 0:
         # half a step of quantisation plus the rounding to dtype, at most
         # half a spacing at the largest magnitude
+        if range_error:
+            # the rounding to dtype is allowed on top of the bound: the step
+            # keeps a row within 1 / (2 range_error) steps
+            span = float(finite.max() - finite.min())
+            return 2.0 * (abs_error + range_error * span)
         largest = float(np.max(np.abs(finite))) if finite.size else 0.0
         half_spacing = float(np.spacing(dtype.type(largest))) / 2 if largest else 0.0
         return 2.0 * (abs_error - 2.0 * half_spacing)
@@ -185,6 +261,7 @@ def encode(
     *,
     abs_error: float,
     rel_error: float = 0.0,
+    range_error: float = 0.0,
     effort: int = DEFAULT_EFFORT,
 ) -> bytes:
     """Compress one nested chunk with a guaranteed error bound.
@@ -197,6 +274,10 @@ def encode(
         The absolute bound :math:`a`, in the units of the values.
     rel_error : float, default 0.0
         The relative bound :math:`r`; ``0`` for an absolute bound only.
+    range_error : float, default 0.0
+        The bound :math:`f` as a fraction of the row's span :math:`S`; ``0``,
+        or at least :data:`MIN_RANGE_ERROR` (:data:`RANGE_ERROR_16BIT` for a
+        16-bit lattice over the span). Only with ``rel_error = 0``.
     effort : int, default 3
         JPEG XL encoder effort in :math:`[1, 9]`.
 
@@ -204,7 +285,8 @@ def encode(
     -------
     bytes
         The row stream; decoding it gives values within
-        :math:`a + r|x|` of the finite cells, exactly the infinities and
+        :math:`a + r|x| + fS` of the finite cells (plus the dtype epsilon
+        times the row's largest magnitude when ``range_error > 0``), exactly the infinities and
         ``NaN`` where the cells are ``NaN``.
 
     See Also
@@ -225,7 +307,7 @@ def encode(
     dtype = cells.dtype.newbyteorder("<")
     if dtype not in _DTYPE_CODES:
         raise TypeError(f"expected float32 or float64 cells, got {cells.dtype}")
-    check_error_bound(abs_error, rel_error)
+    check_error_bound(abs_error, rel_error, range_error)
     if not 1 <= effort <= 9:
         raise ValueError(f"effort must be in [1, 9], got {effort!r}")
     cells = cells.astype(dtype, copy=False)
@@ -243,7 +325,8 @@ def encode(
     if not np.isfinite(finite).all():
         return _encode_exact(cells, exact)
 
-    step = _step(finite, dtype, abs_error, rel_error)
+    with np.errstate(over="ignore", invalid="ignore"):
+        step = _step(finite, dtype, abs_error, rel_error, range_error)
     if not (math.isfinite(step) and step > 0 and math.isfinite(c)):
         return _encode_exact(cells, exact)
     t = _forward(finite, transform, c) / step
@@ -260,7 +343,14 @@ def encode(
         restored = _inverse(k * step, transform, c).astype(dtype).astype(np.float64)
         err = np.abs(restored - finite)
     if not np.isfinite(err).all() or np.any(
-        err > error_bound(finite, abs_error=abs_error, rel_error=rel_error)
+        err
+        > error_bound(
+            finite,
+            abs_error=abs_error,
+            rel_error=rel_error,
+            range_error=range_error,
+            dtype=dtype,
+        )
     ):
         return _encode_exact(cells, exact)
 

@@ -36,8 +36,8 @@ healpix-compress registers these codecs with zarr (entry point group
    * - ``hcc-float-jxl``
      - serializer
      - ``jpegxl``
-     - Rounds float32 or float64 values to a lattice set by an absolute and
-       relative error bound, with an offset per row, and stores them with
+     - Rounds float32 or float64 values to a lattice set by an absolute,
+       relative or row-range error bound, with an offset per row, and stores them with
        lossless JPEG XL; rows that do not fit are stored exactly (lossy within
        the bound).
    * - ``hcc-uint16-jxl``
