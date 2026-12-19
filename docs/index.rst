@@ -15,5 +15,6 @@ JPEG XL.
    installation
    usage
    codecs
+   bounds
    caveats
    api

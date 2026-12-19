@@ -7,6 +7,7 @@ API Reference — hcc
    :toctree: generated/
 
    preset
+   error_bound
 
 API Reference — grad_dct
 ========================
@@ -125,6 +126,7 @@ The codec id is ``hcc-float-jxl``.
    :toctree: generated/
 
    HccFloatJxlCodec
+   lookup_preset
 
 API Reference — uint16_jxl
 ==========================

@@ -70,6 +70,9 @@ Presets
      - ``low``, ``medium``, ``high``, ``ultra``
    * - ``hcc-grad-dwt``
      - ``low``, ``medium``, ``high``, ``ultra``
+   * - ``hcc-float-jxl``
+     - ``scalar``, ``wind``, ``fraction``, ``masked``, ``positive``,
+       ``profile`` (with the bound as arguments, see :doc:`bounds`)
    * - ``hcc-uint16-jxl``
      - ``lossless``, ``reflectance``
    * - ``hcc-uint16-jxl-pyramid``
