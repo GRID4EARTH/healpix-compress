@@ -98,3 +98,15 @@ of an array's codecs, for the writer to store as the variable attribute
    array.attrs[hcc.ERROR_BOUND_ATTRIBUTE] = hcc.error_bound(array)
 
 It returns ``None`` for lossless codecs.
+
+Evaluating a bound
+------------------
+
+``python -m hcc.evaluation.atmosphere`` writes each variable of a Zarr group
+with lossless codecs, with ``hcc-float-jxl`` at its bound and at four times
+it, and with a 16-bit packing of the variable's range, and reports the
+errors, the size, the speeds, the share of rows stored exactly and, with
+``healpy`` installed, the change of the angular power spectrum. The bounds
+come from a JSON table (``--bounds``) or from the packing of the source GRIB
+messages (``--grib``, needs ``eccodes``; ``--bounds-output`` writes the
+proposed table).
